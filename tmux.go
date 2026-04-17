@@ -30,6 +30,13 @@ func ReadInput() (string, error) {
 	return CapturePane(pane)
 }
 
+// Copies text to the system clipboard via pbcopy.
+func copyToClipboard(s string) {
+	cmd := exec.Command("pbcopy")
+	cmd.Stdin = strings.NewReader(s)
+	_ = cmd.Run()
+}
+
 // Fetches the full scrollback of the given pane as plain text.
 func CapturePane(paneID string) (string, error) {
 	out, err := exec.Command("tmux", "capture-pane", "-p", "-S", "-", "-t", paneID).Output()

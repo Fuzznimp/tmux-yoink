@@ -63,19 +63,28 @@ var (
 )
 
 var keys = struct {
-	quit key.Binding
-	tab1 key.Binding
-	tab2 key.Binding
-	tab3 key.Binding
-	up   key.Binding
-	down key.Binding
+	quit  key.Binding
+	tab1  key.Binding
+	tab2  key.Binding
+	tab3  key.Binding
+	up    key.Binding
+	down  key.Binding
+	enter key.Binding
 }{
-	quit: key.NewBinding(key.WithKeys("q", "ctrl+c")),
-	tab1: key.NewBinding(key.WithKeys("1")),
-	tab2: key.NewBinding(key.WithKeys("2")),
-	tab3: key.NewBinding(key.WithKeys("3")),
-	up:   key.NewBinding(key.WithKeys("k", "up")),
-	down: key.NewBinding(key.WithKeys("j", "down")),
+	quit:  key.NewBinding(key.WithKeys("q", "ctrl+c")),
+	tab1:  key.NewBinding(key.WithKeys("1")),
+	tab2:  key.NewBinding(key.WithKeys("2")),
+	tab3:  key.NewBinding(key.WithKeys("3")),
+	up:    key.NewBinding(key.WithKeys("k", "up")),
+	down:  key.NewBinding(key.WithKeys("j", "down")),
+	enter: key.NewBinding(key.WithKeys("enter")),
+}
+
+// Item is a single entry shown in a tab list.
+// Label is shown in the UI; Value is what gets copied.
+type Item struct {
+	Label string
+	Value string
 }
 
 type blocksLoadedMsg []Block
@@ -86,6 +95,7 @@ type model struct {
 	height    int
 	blocks    []Block
 	cursor    int
+	copied    bool
 }
 
 func newModel() model {
@@ -136,19 +146,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor < len(items)-1 {
 				m.cursor++
 			}
+		case key.Matches(msg, keys.enter):
+			items := m.currentItems()
+			if m.cursor < len(items) {
+				copyToClipboard(items[m.cursor].Value)
+				m.copied = true
+			}
+		default:
+			m.copied = false
 		}
 	}
 
 	return m, nil
 }
 
-// Returns the list of strings shown in the active tab.
-func (m model) currentItems() []string {
+// Returns the list of items shown in the active tab.
+func (m model) currentItems() []Item {
 	switch m.activeTab {
 	case tabCommands:
-		out := make([]string, len(m.blocks))
+		out := make([]Item, len(m.blocks))
 		for i, b := range m.blocks {
-			out[i] = b.Command
+			out[i] = Item{Label: b.Command, Value: b.Command}
 		}
 		return out
 	case tabPaths:
@@ -172,7 +190,13 @@ func (m model) View() string {
 	tabBar := styleTabBar.Width(m.width).Render(strings.Join(tabs, ""))
 
 	// Help line (pinned to bottom)
-	help := styleHelp.Render("1/2/3: switch tab  j/k: navigate  q: quit")
+	var helpText string
+	if m.copied {
+		helpText = lipgloss.NewStyle().Foreground(colors.green).Padding(0, 2).Render("copied!")
+	} else {
+		helpText = styleHelp.Render("1/2/3: switch tab  j/k: navigate  enter: copy  q: quit")
+	}
+	help := helpText
 
 	// Content fills remaining space
 	usedLines := lipgloss.Height(tabBar) + lipgloss.Height(help)
@@ -201,11 +225,11 @@ func (m model) renderContent(height int) string {
 	// Simple windowed list: show as many items as fit
 	var lines []string
 	for i, item := range items {
-		line := item
+		var line string
 		if i == m.cursor {
-			line = styleSelected.Render("❯ " + item)
+			line = styleSelected.Render("❯ " + item.Label)
 		} else {
-			line = styleDim.Render("  " + item)
+			line = styleDim.Render("  " + item.Label)
 		}
 		lines = append(lines, line)
 	}
