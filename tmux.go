@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
@@ -30,11 +31,16 @@ func ReadInput() (string, error) {
 	return CapturePane(pane)
 }
 
-// Copies text to the system clipboard via pbcopy.
+// Copies text to the system clipboard via OSC 52, which tmux (set-clipboard on)
+// forwards to the outer terminal (Ghostty), bypassing pbcopy's session issues.
 func copyToClipboard(s string) {
-	cmd := exec.Command("pbcopy")
-	cmd.Stdin = strings.NewReader(s)
-	_ = cmd.Run()
+	encoded := base64.StdEncoding.EncodeToString([]byte(s))
+	tty, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0)
+	if err != nil {
+		return
+	}
+	defer tty.Close()
+	fmt.Fprintf(tty, "\033]52;c;%s\007", encoded)
 }
 
 // Fetches the full scrollback of the given pane as plain text.

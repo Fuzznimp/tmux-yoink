@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -184,15 +185,13 @@ func jsonLabel(v any) string {
 		keys := make([]string, 0, len(val))
 		for k := range val {
 			keys = append(keys, k)
-			if len(keys) == 4 {
-				break
-			}
 		}
-		summary := strings.Join(keys, ", ")
-		if len(val) > 4 {
-			summary += ", …"
+		sort.Strings(keys)
+		if len(keys) > 4 {
+			keys = keys[:4]
+			return "{ " + strings.Join(keys, ", ") + ", … }"
 		}
-		return "{ " + summary + " }"
+		return "{ " + strings.Join(keys, ", ") + " }"
 	case []any:
 		return fmt.Sprintf("[%d items]", len(val))
 	default:

@@ -63,21 +63,23 @@ var (
 )
 
 var keys = struct {
-	quit  key.Binding
-	tab1  key.Binding
-	tab2  key.Binding
-	tab3  key.Binding
-	up    key.Binding
-	down  key.Binding
-	enter key.Binding
+	quit         key.Binding
+	tab1         key.Binding
+	tab2         key.Binding
+	tab3         key.Binding
+	up           key.Binding
+	down         key.Binding
+	enter        key.Binding
+	switchFocus  key.Binding
 }{
-	quit:  key.NewBinding(key.WithKeys("q", "ctrl+c")),
-	tab1:  key.NewBinding(key.WithKeys("1")),
-	tab2:  key.NewBinding(key.WithKeys("2")),
-	tab3:  key.NewBinding(key.WithKeys("3")),
-	up:    key.NewBinding(key.WithKeys("k", "up")),
-	down:  key.NewBinding(key.WithKeys("j", "down")),
-	enter: key.NewBinding(key.WithKeys("enter")),
+	quit:        key.NewBinding(key.WithKeys("q", "ctrl+c")),
+	tab1:        key.NewBinding(key.WithKeys("1")),
+	tab2:        key.NewBinding(key.WithKeys("2")),
+	tab3:        key.NewBinding(key.WithKeys("3")),
+	up:          key.NewBinding(key.WithKeys("k", "up")),
+	down:        key.NewBinding(key.WithKeys("j", "down")),
+	enter:       key.NewBinding(key.WithKeys("enter")),
+	switchFocus: key.NewBinding(key.WithKeys("tab")),
 }
 
 // Item is a single entry shown in a tab list.
@@ -90,12 +92,14 @@ type Item struct {
 type blocksLoadedMsg []Block
 
 type model struct {
-	activeTab tab
-	width     int
-	height    int
-	blocks    []Block
-	cursor    int
-	copied    bool
+	activeTab      tab
+	width          int
+	height         int
+	blocks         []Block
+	cursor         int
+	copied         bool
+	previewFocus   bool
+	previewOffset  int
 }
 
 func newModel() model {
@@ -131,20 +135,46 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keys.tab1):
 			m.activeTab = tabPaths
 			m.cursor = 0
+			m.previewFocus = false
+			m.previewOffset = 0
 		case key.Matches(msg, keys.tab2):
 			m.activeTab = tabJSON
 			m.cursor = 0
+			m.previewFocus = false
+			m.previewOffset = 0
 		case key.Matches(msg, keys.tab3):
 			m.activeTab = tabCommands
 			m.cursor = 0
+			m.previewFocus = false
+			m.previewOffset = 0
+		case key.Matches(msg, keys.switchFocus) && m.activeTab == tabJSON:
+			m.previewFocus = !m.previewFocus
 		case key.Matches(msg, keys.up):
-			if m.cursor > 0 {
-				m.cursor--
+			if m.previewFocus {
+				if m.previewOffset > 0 {
+					m.previewOffset--
+				}
+			} else {
+				if m.cursor > 0 {
+					m.cursor--
+					m.previewOffset = 0
+				}
 			}
 		case key.Matches(msg, keys.down):
-			items := m.currentItems()
-			if m.cursor < len(items)-1 {
-				m.cursor++
+			if m.previewFocus {
+				items := m.currentItems()
+				if m.cursor < len(items) {
+					lines := strings.Split(items[m.cursor].Value, "\n")
+					if m.previewOffset < len(lines)-1 {
+						m.previewOffset++
+					}
+				}
+			} else {
+				items := m.currentItems()
+				if m.cursor < len(items)-1 {
+					m.cursor++
+					m.previewOffset = 0
+				}
 			}
 		case key.Matches(msg, keys.enter):
 			items := m.currentItems()
@@ -193,6 +223,8 @@ func (m model) View() string {
 	var helpText string
 	if m.copied {
 		helpText = lipgloss.NewStyle().Foreground(colors.green).Padding(0, 2).Render("copied!")
+	} else if m.activeTab == tabJSON {
+		helpText = styleHelp.Render("1/2/3: switch tab  j/k: navigate  tab: switch panel  enter: copy  q: quit")
 	} else {
 		helpText = styleHelp.Render("1/2/3: switch tab  j/k: navigate  enter: copy  q: quit")
 	}
@@ -222,7 +254,14 @@ func (m model) renderContent(height int) string {
 			Render(placeholder)
 	}
 
-	// Simple windowed list: show as many items as fit
+	if m.activeTab == tabJSON {
+		return m.renderJSONContent(items, height)
+	}
+
+	return m.renderList(items, height, m.width)
+}
+
+func (m model) renderList(items []Item, height, width int) string {
 	var lines []string
 	for i, item := range items {
 		var line string
@@ -251,7 +290,7 @@ func (m model) renderContent(height int) string {
 
 	counter := fmt.Sprintf("%d/%d", m.cursor+1, len(items))
 	counterLine := lipgloss.NewStyle().
-		Width(m.width).
+		Width(width).
 		Align(lipgloss.Right).
 		Foreground(colors.dim).
 		Render(counter)
@@ -263,10 +302,54 @@ func (m model) renderContent(height int) string {
 	}
 
 	listArea := lipgloss.NewStyle().
-		Width(m.width).
+		Width(width).
 		Height(contentLines).
 		Padding(0, 2).
 		Render(body)
 
 	return lipgloss.JoinVertical(lipgloss.Left, listArea, counterLine)
+}
+
+func (m model) renderJSONContent(items []Item, height int) string {
+	listWidth := m.width / 3
+	previewWidth := m.width - listWidth - 1
+
+	dividerColor := colors.dim
+	if m.previewFocus {
+		dividerColor = colors.orange
+	}
+	divider := lipgloss.NewStyle().
+		Width(1).
+		Height(height).
+		Foreground(dividerColor).
+		Render(strings.Repeat("│\n", height))
+
+	var previewText string
+	if m.cursor < len(items) {
+		lines := strings.Split(items[m.cursor].Value, "\n")
+		start := m.previewOffset
+		if start >= len(lines) {
+			start = len(lines) - 1
+		}
+		end := start + height
+		if end > len(lines) {
+			end = len(lines)
+		}
+		previewText = strings.Join(lines[start:end], "\n")
+	}
+
+	previewStyle := lipgloss.NewStyle().
+		Width(previewWidth).
+		Height(height).
+		Padding(0, 1)
+	if m.previewFocus {
+		previewStyle = previewStyle.Foreground(lipgloss.Color("#d4be98"))
+	} else {
+		previewStyle = previewStyle.Foreground(colors.dim)
+	}
+	preview := previewStyle.Render(previewText)
+
+	list := m.renderList(items, height, listWidth)
+
+	return lipgloss.JoinHorizontal(lipgloss.Top, list, divider, preview)
 }
