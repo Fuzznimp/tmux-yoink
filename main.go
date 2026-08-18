@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 
@@ -8,7 +9,10 @@ import (
 )
 
 func main() {
-	p := tea.NewProgram(newModel(), tea.WithAltScreen())
+	startTab := flag.String("tab", "paths", "starting tab: paths|json|commands|search")
+	flag.Parse()
+
+	p := tea.NewProgram(newModel(parseTab(*startTab)), tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)

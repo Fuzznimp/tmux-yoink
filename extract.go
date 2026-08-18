@@ -22,6 +22,29 @@ var gitSSHRe = regexp.MustCompile(`[a-zA-Z0-9_.-]+@[a-zA-Z0-9.-]+:[a-zA-Z0-9_./-
 // Optional :line:col suffix is captured but not used for display yet.
 var pathRe = regexp.MustCompile(`((?:[/~]|\.\.?/)[\w./-]+|(?:[\w.-]+/)+[\w.-]+\.\w+)(?::(\d+)(?::(\d+))?)?`)
 
+// Reports whether a match starting right after c is really the tail of a
+// larger token rather than the start of a path. Without this, foo/bar/baz
+// yields the bogus anchored hits /bar/baz and /baz.
+func isPathTailChar(c byte) bool {
+	switch {
+	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		return true
+	}
+	return strings.ContainsRune(`_/\~.-`, rune(c))
+}
+
+// Replaces each matched span with spaces so a later scan of the same line
+// cannot re-match characters already claimed. Preserves byte offsets.
+func maskMatches(line string, re *regexp.Regexp) string {
+	b := []byte(line)
+	for _, loc := range re.FindAllStringIndex(line, -1) {
+		for i := loc[0]; i < loc[1]; i++ {
+			b[i] = ' '
+		}
+	}
+	return string(b)
+}
+
 // Collects unique file paths and URLs from all block outputs.
 func extractPaths(blocks []Block) []Item {
 	seen := map[string]bool{}
@@ -46,8 +69,17 @@ func extractPaths(blocks []Block) []Item {
 				for _, m := range gitSSHRe.FindAllString(line, -1) {
 					add(m)
 				}
-				for _, m := range pathRe.FindAllStringSubmatch(line, -1) {
-					path := m[1]
+
+				// URLs and git remotes contain path-shaped text. Blank them out
+				// so the path scan cannot re-extract fragments of a match already
+				// captured above.
+				rest := maskMatches(maskMatches(line, urlRe), gitSSHRe)
+				for _, loc := range pathRe.FindAllStringSubmatchIndex(rest, -1) {
+					start := loc[2]
+					if start > 0 && isPathTailChar(rest[start-1]) {
+						continue
+					}
+					path := rest[start:loc[3]]
 					if strings.Contains(path, "...") || strings.HasSuffix(path, ".") || strings.HasSuffix(path, "/") {
 						continue
 					}
