@@ -74,16 +74,15 @@ type Item struct {
 }
 
 type paneLoadedMsg struct {
-	blocks []Block
-	lines  []string
+	lines []string
 }
 
 type model struct {
 	activeTab     tab
 	width         int
 	height        int
-	blocks        []Block
 	lines         []string
+	programs      programCache
 	cursor        int
 	filtering     bool
 	queries       [tabCount]string
@@ -92,7 +91,7 @@ type model struct {
 }
 
 func newModel(startTab tab) model {
-	return model{activeTab: startTab}
+	return model{activeTab: startTab, programs: programCache{}}
 }
 
 func (m model) Init() tea.Cmd {
@@ -104,7 +103,7 @@ func loadPane() tea.Msg {
 	if err != nil {
 		return paneLoadedMsg{}
 	}
-	return paneLoadedMsg{blocks: ParseBlocks(raw), lines: strings.Split(raw, "\n")}
+	return paneLoadedMsg{lines: strings.Split(raw, "\n")}
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -114,7 +113,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 
 	case paneLoadedMsg:
-		m.blocks = msg.blocks
 		m.lines = msg.lines
 		m.cursor = 0
 
@@ -258,11 +256,7 @@ func (m model) hasPreview() bool {
 func (m model) currentItems() []Item {
 	switch m.activeTab {
 	case tabCommands:
-		out := make([]Item, len(m.blocks))
-		for i, b := range m.blocks {
-			out[i] = Item{Label: b.Command, Value: b.Command}
-		}
-		return out
+		return extractCommands(m.lines, m.programs.isProgram)
 	case tabPaths:
 		return extractPaths(m.lines)
 	case tabJSON:

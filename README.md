@@ -2,9 +2,8 @@
 
 Yoink things out of your tmux scrollback without touching the mouse.
 
-Reads the current pane's scrollback, splits it into command blocks, and lists
-what is worth copying: file paths, URLs, JSON payloads, past commands, or any
-raw line. Fuzzy filter, hit `enter`, it lands on your clipboard.
+Reads the current pane's scrollback and lists what is worth copying: file
+paths, URLs, JSON payloads, commands you ran or were offered, or any raw line. Fuzzy filter, hit `enter`, it lands on your clipboard.
 
 ## Tabs
 
@@ -12,7 +11,7 @@ raw line. Fuzzy filter, hit `enter`, it lands on your clipboard.
 | --- | --- |
 | **Paths** | File paths, URLs (`http`/`https`/`ftp`/`file`/`git`/`ssh`), git SSH remotes. Most recent first. |
 | **JSON** | Every valid JSON object/array found in output, pretty-printed in a side preview. |
-| **Commands** | The commands you ran, newest first. |
+| **Commands** | The commands you ran, plus commands proposed in the output (marked `$`), newest first. |
 | **Search Pane** | Every non-blank scrollback line, numbered, with surrounding context in a side preview. |
 
 ## Keys
@@ -90,10 +89,18 @@ set -g set-clipboard on
 
 ## How parsing works
 
-A block starts at a prompt line and runs until the next one. The prompt is
-detected by the `❯ ` marker, and a trailing `HH:MM` RPROMPT timestamp is
-stripped from the captured command. A different prompt symbol means editing
-`promptRe` in `parser.go`.
+Every tab scans the whole pane.
+
+A command you ran comes from a shell prompt line: prompt segments (dir,
+branch…) starting at column 0, then `❯ `, then the command. A trailing `HH:MM`
+RPROMPT timestamp is stripped. Claude Code prints your messages as `❯ text`
+with nothing before the symbol, so they are not commands. A different prompt
+shape means editing `shellPromptRe` in `commands.go`.
+
+A proposed command is a line standing alone between blank lines whose first
+word is lowercase and is a shell builtin or a program on `PATH`. That is how
+Claude Code shows a suggested command once it strips the code fences. A
+suggestion spread over several lines in a row is not picked up.
 
 Path detection accepts two shapes:
 
