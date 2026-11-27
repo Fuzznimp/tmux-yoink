@@ -264,9 +264,9 @@ func (m model) currentItems() []Item {
 		}
 		return out
 	case tabPaths:
-		return extractPaths(m.blocks)
+		return extractPaths(m.lines)
 	case tabJSON:
-		return extractJSON(m.blocks)
+		return extractJSON(strings.Join(m.lines, "\n"))
 	case tabSearch:
 		return searchItems(m.lines)
 	}

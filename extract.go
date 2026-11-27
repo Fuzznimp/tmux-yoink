@@ -45,8 +45,8 @@ func maskMatches(line string, re *regexp.Regexp) string {
 	return string(b)
 }
 
-// Collects unique file paths and URLs from all block outputs.
-func extractPaths(blocks []Block) []Item {
+// Collects unique file paths and URLs from the whole pane, most recent first.
+func extractPaths(lines []string) []Item {
 	seen := map[string]bool{}
 	var results []Item
 
@@ -57,62 +57,48 @@ func extractPaths(blocks []Block) []Item {
 		}
 	}
 
-	for _, b := range blocks {
-		for _, text := range []string{b.Output, b.Command} {
-			lines := strings.Split(text, "\n")
-			// Scan lines bottom-to-top so the most recently printed line comes first.
-			for i := len(lines) - 1; i >= 0; i-- {
-				line := lines[i]
-				for _, m := range urlRe.FindAllString(line, -1) {
-					add(m)
-				}
-				for _, m := range gitSSHRe.FindAllString(line, -1) {
-					add(m)
-				}
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		for _, m := range urlRe.FindAllString(line, -1) {
+			add(m)
+		}
+		for _, m := range gitSSHRe.FindAllString(line, -1) {
+			add(m)
+		}
 
-				// URLs and git remotes contain path-shaped text. Blank them out
-				// so the path scan cannot re-extract fragments of a match already
-				// captured above.
-				rest := maskMatches(maskMatches(line, urlRe), gitSSHRe)
-				for _, loc := range pathRe.FindAllStringSubmatchIndex(rest, -1) {
-					start := loc[2]
-					if start > 0 && isPathTailChar(rest[start-1]) {
-						continue
-					}
-					path := rest[start:loc[3]]
-					if strings.Contains(path, "...") || strings.HasSuffix(path, ".") || strings.HasSuffix(path, "/") {
-						continue
-					}
-					add(path)
-				}
+		// URLs and git remotes contain path-shaped text. Blank them out
+		// so the path scan cannot re-extract fragments of a match already
+		// captured above.
+		rest := maskMatches(maskMatches(line, urlRe), gitSSHRe)
+		for _, loc := range pathRe.FindAllStringSubmatchIndex(rest, -1) {
+			start := loc[2]
+			if start > 0 && isPathTailChar(rest[start-1]) {
+				continue
 			}
+			path := rest[start:loc[3]]
+			if strings.Contains(path, "...") || strings.HasSuffix(path, ".") || strings.HasSuffix(path, "/") {
+				continue
+			}
+			add(path)
 		}
 	}
 
 	return results
 }
 
-// Collects valid JSON objects and arrays from all block outputs.
-func extractJSON(blocks []Block) []Item {
+// Collects valid JSON objects and arrays from the whole pane, most recent first.
+func extractJSON(text string) []Item {
 	seen := map[string]bool{}
 	var results []Item
 
-	for _, b := range blocks {
-		candidates := findJSONCandidates(b.Output)
-		for i, j := 0, len(candidates)-1; i < j; i, j = i+1, j-1 {
-			candidates[i], candidates[j] = candidates[j], candidates[i]
+	candidates := findJSONCandidates(text)
+	for i := len(candidates) - 1; i >= 0; i-- {
+		pretty, label := formatJSON(candidates[i])
+		if pretty == "" || seen[pretty] {
+			continue
 		}
-		for _, candidate := range candidates {
-			pretty, label := formatJSON(candidate)
-			if pretty == "" {
-				continue
-			}
-			if seen[pretty] {
-				continue
-			}
-			seen[pretty] = true
-			results = append(results, Item{Label: label, Value: pretty})
-		}
+		seen[pretty] = true
+		results = append(results, Item{Label: label, Value: pretty})
 	}
 
 	return results
